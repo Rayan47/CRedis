@@ -1,0 +1,33 @@
+
+# Build artifacts
+/build/
+*.o
+*.d
+*.a
+*.so
+*.out
+
+# Compilation database and clangd cache
+/compile_commands.json
+/.cache/
+
+# Debugging and profiling
+core
+core.*
+vgcore.*
+*.log
+*.profraw
+*.profdata
+perf.data
+perf.data.old
+gmon.out
+
+# Coverage
+*.gcno
+*.gcda
+*.gcov
+
+# Editor temporary files
+*.swp
+*.swo
+*~
