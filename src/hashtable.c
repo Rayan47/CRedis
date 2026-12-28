@@ -1,4 +1,5 @@
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -99,6 +100,50 @@ int insert(HashMap *map, const char *key, size_t key_len, const void *value, siz
     map->table[index] = node;
 
     return 0;
+}
+
+Block *fetch(HashMap *map, char *key, size_t len)
+{
+    size_t index = hash64(key, len) % map->capacity;
+    LL *node = map->table[index];
+    while (node != NULL) {
+        if (len == node->len && (len == 0 || memcmp(key, node->key, len) == 0)) {
+            return node->data;
+        }
+        node = node->next;
+    }
+    return NULL;
+}
+
+bool exists(HashMap *map, char *key, size_t len)
+{
+    size_t index = hash64(key, len) % map->capacity;
+    LL *node = map->table[index];
+    while (node != NULL) {
+        if (len == node->len && (len == 0 || memcmp(key, node->key, len) == 0)) {
+            return true;
+        }
+        node = node->next;
+    }
+    return false;
+}
+
+int evict(HashMap *map, char *key, size_t len)
+{
+    size_t index = hash64(key, len) % map->capacity;
+    LL *node = map->table[index];
+    LL *prev = NULL;
+    while (node != NULL) {
+        if (len == node->len && (len == 0 || memcmp(key, node->key, len) == 0)) {
+            LL *next = node->next;
+            free_LL(node);
+            prev->next = next;
+            return 0;
+        }
+        prev = node;
+        node = node->next;
+    }
+    return -1;
 }
 
 void destroy_ht(HashMap *map)
