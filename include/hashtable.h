@@ -2,6 +2,7 @@
 #ifndef HASHTABLE_H
 #define HASHTABLE_H
 
+#include <stdbool.h>
 #include <stddef.h>
 
 typedef struct {
@@ -38,8 +39,37 @@ HashMap *init_ht(void);
 int insert(HashMap *map, const char *key, size_t key_len, const void *value, size_t len);
 
 /*
+ * Retrieves the value associated with a key.
+ *
+ * Returns NULL if the key does not exist.
+ * An empty value returns a valid Block with length zero.
+ *
+ * The returned Block and its buffer are owned by the map.
+ * The caller must not modify or free either.
+ *
+ * The returned pointer becomes invalid when the entry is
+ * updated, deleted, or the map is destroyed.
+ */
+const Block *fetch(const HashMap *map, const char *key, size_t len);
+
+/*
+ * Returns true if the key exists, including keys
+ * associated with empty values.
+ */
+bool exists(const HashMap *map, const char *key, size_t len);
+
+/*
+ * Removes a key-value pair and frees its associated memory.
+ *
+ * Returns 0 on success and -1 if the key does not exist.
+ */
+int evict(HashMap *map, const char *key, size_t len);
+
+/*
  * Releases the map and all memory owned by it.
  * Accepts NULL.
+ *
+ * The caller must not use the map after destruction.
  */
 void destroy_ht(HashMap *map);
 

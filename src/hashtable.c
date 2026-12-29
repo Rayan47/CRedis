@@ -102,7 +102,7 @@ int insert(HashMap *map, const char *key, size_t key_len, const void *value, siz
     return 0;
 }
 
-Block *fetch(HashMap *map, char *key, size_t len)
+const Block *fetch(const HashMap *map, const char *key, size_t len)
 {
     size_t index = hash64(key, len) % map->capacity;
     LL *node = map->table[index];
@@ -115,39 +115,32 @@ Block *fetch(HashMap *map, char *key, size_t len)
     return NULL;
 }
 
-bool exists(HashMap *map, char *key, size_t len)
+bool exists(const HashMap *map, const char *key, size_t len)
 {
-    size_t index = hash64(key, len) % map->capacity;
-    LL *node = map->table[index];
-    while (node != NULL) {
-        if (len == node->len && (len == 0 || memcmp(key, node->key, len) == 0)) {
-            return true;
-        }
-        node = node->next;
-    }
-    return false;
+    return fetch(map, key, len) != NULL;
 }
 
-int evict(HashMap *map, char *key, size_t len)
+int evict(HashMap *map, const char *key, size_t len)
 {
     size_t index = hash64(key, len) % map->capacity;
-    LL *node = map->table[index];
-    LL *prev = NULL;
-    while (node != NULL) {
+    LL **link = &map->table[index];
+    while (*link != NULL) {
+        LL *node = *link;
         if (len == node->len && (len == 0 || memcmp(key, node->key, len) == 0)) {
-            LL *next = node->next;
+            *link = node->next;
             free_LL(node);
-            prev->next = next;
             return 0;
         }
-        prev = node;
-        node = node->next;
+        link = &node->next;
     }
     return -1;
 }
 
 void destroy_ht(HashMap *map)
 {
+    if (map == NULL) {
+        return;
+    }
     for (size_t i = 0; i < map->capacity; i++) {
         LL *node = map->table[i];
         while (node != NULL) {
@@ -158,7 +151,6 @@ void destroy_ht(HashMap *map)
     }
     free(map->table);
     free(map);
-    map = NULL;
 }
 
 static void free_block(Block *block)
