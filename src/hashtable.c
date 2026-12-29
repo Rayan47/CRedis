@@ -1,4 +1,3 @@
-
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -39,32 +38,25 @@ int insert(HashMap *map, const char *key, size_t key_len, const void *value, siz
 {
     size_t index = hash64(key, key_len) % map->capacity;
 
-    Block *mem = malloc(sizeof(*mem));
-    if (mem == NULL) {
-        perror("malloc Block");
-        return -1;
-    }
-
+    Block mem = {0};
     if (len > 0) {
-        mem->memory = malloc(len);
-        if (mem->memory == NULL) {
+        mem.memory = malloc(len);
+        if (mem.memory == NULL) {
             perror("malloc value");
-            free(mem);
             return -1;
         }
 
-        memcpy(mem->memory, value, len);
-    } else {
-        mem->memory = NULL;
+        memcpy(mem.memory, value, len);
     }
 
-    mem->len = len;
+    mem.len = len;
 
     LL *node = map->table[index];
 
     while (node != NULL) {
-        if (key_len == node->len && (key_len == 0 || memcmp(node->key, key, key_len) == 0)) {
-            free_block(node->data);
+        if (key_len == node->key.len &&
+            (key_len == 0 || memcmp(node->key.memory, key, key_len) == 0)) {
+            free_block(&node->data);
             node->data = mem;
             return 0;
         }
@@ -75,26 +67,24 @@ int insert(HashMap *map, const char *key, size_t key_len, const void *value, siz
     node = malloc(sizeof(*node));
     if (node == NULL) {
         perror("malloc LL");
-        free_block(mem);
+        free_block(&mem);
         return -1;
     }
 
     node->data = mem;
-    node->len = key_len;
+    node->key.len = key_len;
     node->next = map->table[index];
 
     if (key_len > 0) {
-        node->key = malloc(key_len);
-        if (node->key == NULL) {
-            perror("malloc key");
-            free_block(mem);
-            free(node);
+        node->key.memory = malloc(key_len);
+        if (node->key.memory == NULL) {
+            perror("malloc key.memory");
+            free_LL(node);
             return -1;
         }
-
-        memcpy(node->key, key, key_len);
+        memcpy(node->key.memory, key, key_len);
     } else {
-        node->key = NULL;
+        node->key.memory = NULL;
     }
 
     map->table[index] = node;
@@ -105,10 +95,10 @@ int insert(HashMap *map, const char *key, size_t key_len, const void *value, siz
 const Block *fetch(const HashMap *map, const char *key, size_t len)
 {
     size_t index = hash64(key, len) % map->capacity;
-    LL *node = map->table[index];
+    const LL *node = map->table[index];
     while (node != NULL) {
-        if (len == node->len && (len == 0 || memcmp(key, node->key, len) == 0)) {
-            return node->data;
+        if (len == node->key.len && (len == 0 || memcmp(key, node->key.memory, len) == 0)) {
+            return &node->data;
         }
         node = node->next;
     }
@@ -126,7 +116,7 @@ int evict(HashMap *map, const char *key, size_t len)
     LL **link = &map->table[index];
     while (*link != NULL) {
         LL *node = *link;
-        if (len == node->len && (len == 0 || memcmp(key, node->key, len) == 0)) {
+        if (len == node->key.len && (len == 0 || memcmp(key, node->key.memory, len) == 0)) {
             *link = node->next;
             free_LL(node);
             return 0;
@@ -156,11 +146,10 @@ void destroy_ht(HashMap *map)
 static void free_block(Block *block)
 {
     free(block->memory);
-    free(block);
 }
 static void free_LL(LL *node)
 {
-    free_block(node->data);
-    free(node->key);
+    free_block(&node->data);
+    free_block(&node->key);
     free(node);
 }

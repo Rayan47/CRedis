@@ -11,9 +11,8 @@ typedef struct {
 } Block;
 
 typedef struct LL {
-    Block *data;
-    char *key;
-    size_t len;
+    Block data;
+    Block key;
     struct LL *next;
 } LL;
 

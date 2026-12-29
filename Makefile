@@ -129,3 +129,11 @@ compdb:
 clean:
 	rm -rf build
 	rm -f compile_commands.json
+
+.PHONY: format format-check
+
+format:
+	find src include tests bench -type f \( -name '*.c' -o -name '*.h' \) -exec clang-format -i {} +
+
+format-check:
+	find src include tests bench -type f \( -name '*.c' -o -name '*.h' \) -exec clang-format --dry-run --Werror {} +

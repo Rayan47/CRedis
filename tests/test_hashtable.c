@@ -1,4 +1,3 @@
-
 #include "test_hashtable.h"
 #include "hash.h"
 #include "hashtable.h"
@@ -54,16 +53,20 @@ static void assert_entry(const HashMap *map, const char *key, size_t key_len, co
         const LL *node = map->table[i];
 
         while (node != NULL) {
-            if (node->len == key_len && (key_len == 0 || memcmp(node->key, key, key_len) == 0)) {
+            if (node->key.len == key_len &&
+                (key_len == 0 || memcmp(node->key.memory, key, key_len) == 0)) {
 
-                assert(node->data != NULL);
-                assert(node->data->len == len);
+                assert(node->data.len == len);
 
                 if (len > 0) {
-                    assert(node->data->memory != NULL);
-                    assert(memcmp(node->data->memory, value, len) == 0);
+                    assert(node->data.memory != NULL);
+                    assert(memcmp(node->data.memory, value, len) == 0);
+                } else {
+                    assert(node->data.memory == NULL);
                 }
-
+                if (key_len == 0) {
+                    assert(node->key.memory == NULL);
+                }
                 assert(i == hash64(key, key_len) % map->capacity);
 
                 matches++;
@@ -679,8 +682,8 @@ static void test_evict_collision_chain(void)
 
         for (size_t i = 3; i > 0; i--) {
             assert(node != NULL);
-            assert(node->len == 4);
-            assert(memcmp(node->key, keys[i - 1], 4) == 0);
+            assert(node->key.len == 4);
+            assert(memcmp(node->key.memory, keys[i - 1], 4) == 0);
 
             node = node->next;
         }
