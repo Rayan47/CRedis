@@ -110,6 +110,88 @@ static void checked_evict(HashMap *map, const char *key, size_t key_len)
     assert_missing(map, key, key_len);
 }
 
+static HashMap *create_map_size(size_t capacity)
+{
+    HashMap *map = init_ht_size(capacity);
+    assert(map != NULL);
+    assert(map->capacity == capacity);
+
+    return map;
+}
+
+/*
+ * Verify internal hash table invariants.
+ * Uses modulo independently of the production bitmask.
+ */
+static void assert_map_invariants(const HashMap *map)
+{
+    assert(map != NULL);
+    assert(map->table != NULL);
+    assert(map->capacity > 0);
+    assert((map->capacity & (map->capacity - 1)) == 0);
+
+    size_t count = 0;
+
+    for (size_t i = 0; i < map->capacity; i++) {
+        const LL *node = map->table[i];
+
+        while (node != NULL) {
+            /* Verify key representation. */
+            if (node->key.len == 0) {
+                assert(node->key.memory == NULL);
+            } else {
+                assert(node->key.memory != NULL);
+            }
+
+            /* Verify value representation. */
+            if (node->data.len == 0) {
+                assert(node->data.memory == NULL);
+            } else {
+                assert(node->data.memory != NULL);
+            }
+
+            /* Verify bucket placement. */
+            assert(hash64(node->key.memory, node->key.len) % map->capacity == i);
+
+            count++;
+
+            /*
+             * Also prevents infinite traversal if a
+             * corrupted linked list contains a cycle.
+             */
+            assert(count <= map->load);
+
+            node = node->next;
+        }
+    }
+
+    assert(count == map->load);
+}
+
+static void insert_numbered_key(HashMap *map, size_t number)
+{
+    char key[32];
+
+    int len = snprintf(key, sizeof(key), "key-%zu", number);
+
+    assert(len > 0);
+    assert((size_t)len < sizeof(key));
+
+    checked_insert(map, key, (size_t)len, &number, sizeof(number));
+}
+
+static void assert_numbered_key(const HashMap *map, size_t number)
+{
+    char key[32];
+
+    int len = snprintf(key, sizeof(key), "key-%zu", number);
+
+    assert(len > 0);
+    assert((size_t)len < sizeof(key));
+
+    assert_fetch(map, key, (size_t)len, &number, sizeof(number));
+}
+
 /* ---------- Individual tests ---------- */
 
 static void test_initialization(void)
@@ -812,6 +894,290 @@ static void test_destroy_null(void)
     destroy_ht(NULL);
 }
 
+/* ---------- Capacity initialization tests ---------- */
+
+static void test_default_capacity(void)
+{
+    HashMap *map = create_map();
+
+    assert(map->capacity == 32);
+    assert(map->load == 0);
+
+    assert_map_invariants(map);
+
+    destroy_ht(map);
+}
+
+static void test_custom_capacity(void)
+{
+    const size_t capacities[] = {1, 2, 4, 8, 16, 32, 64, 128, 1024};
+
+    const size_t n = sizeof(capacities) / sizeof(capacities[0]);
+
+    for (size_t i = 0; i < n; i++) {
+        HashMap *map = create_map_size(capacities[i]);
+
+        assert(map->load == 0);
+
+        for (size_t j = 0; j < map->capacity; j++) {
+            assert(map->table[j] == NULL);
+        }
+
+        assert_map_invariants(map);
+
+        destroy_ht(map);
+    }
+}
+
+static void test_invalid_capacity(void)
+{
+    const size_t capacities[] = {0, 3, 5, 6, 7, 10, 31, 33, 100, 1000};
+
+    const size_t n = sizeof(capacities) / sizeof(capacities[0]);
+
+    for (size_t i = 0; i < n; i++) {
+        HashMap *map = init_ht_size(capacities[i]);
+
+        assert(map == NULL);
+    }
+}
+
+/* ---------- Load tracking tests ---------- */
+
+static void test_load_tracking(void)
+{
+    HashMap *map = create_map();
+
+    assert(map->load == 0);
+
+    /* Insert a new key. */
+    checked_insert(map, "a", 1, "one", 3);
+    assert(map->load == 1);
+
+    /* Insert another key. */
+    checked_insert(map, "b", 1, "two", 3);
+    assert(map->load == 2);
+
+    /* Update an existing key. */
+    checked_insert(map, "a", 1, "updated", 7);
+    assert(map->load == 2);
+
+    /* Delete a missing key. */
+    int result = evict(map, "missing", 7);
+    assert(result == -1);
+    assert(map->load == 2);
+
+    /* Delete an existing key. */
+    checked_evict(map, "a", 1);
+    assert(map->load == 1);
+
+    /* Delete the same key again. */
+    result = evict(map, "a", 1);
+    assert(result == -1);
+    assert(map->load == 1);
+
+    /* Reinsert the deleted key. */
+    checked_insert(map, "a", 1, "restored", 8);
+    assert(map->load == 2);
+
+    /* Empty keys and values also count as entries. */
+    checked_insert(map, NULL, 0, NULL, 0);
+    assert(map->load == 3);
+
+    checked_insert(map, "", 0, "updated", 7);
+    assert(map->load == 3);
+
+    assert_map_invariants(map);
+
+    /* Remove every entry. */
+    checked_evict(map, "a", 1);
+    checked_evict(map, "b", 1);
+    checked_evict(map, NULL, 0);
+
+    assert(map->load == 0);
+
+    assert_map_invariants(map);
+
+    destroy_ht(map);
+}
+
+/* ---------- Resize threshold tests ---------- */
+
+static void test_resize_threshold(void)
+{
+    HashMap *map = create_map_size(32);
+
+    /* Fill to exactly 75% capacity. */
+    for (size_t i = 0; i < 24; i++) {
+        insert_numbered_key(map, i);
+
+        assert(map->capacity == 32);
+        assert(map->load == i + 1);
+    }
+
+    assert(map->load == 24);
+    assert(map->capacity == 32);
+
+    assert_map_invariants(map);
+
+    /* Updating an existing key must not trigger resizing. */
+    insert_numbered_key(map, 0);
+
+    assert(map->load == 24);
+    assert(map->capacity == 32);
+
+    /* The 25th unique key must trigger resizing. */
+    insert_numbered_key(map, 24);
+
+    assert(map->load == 25);
+    assert(map->capacity == 64);
+
+    assert_map_invariants(map);
+
+    /* Verify every entry survived resizing. */
+    for (size_t i = 0; i < 25; i++) {
+        assert_numbered_key(map, i);
+    }
+
+    destroy_ht(map);
+}
+
+static void test_multiple_resizes(void)
+{
+    HashMap *map = create_map_size(1);
+
+    const size_t entries = 5000;
+
+    size_t resize_count = 0;
+    size_t previous_capacity = map->capacity;
+
+    for (size_t i = 0; i < entries; i++) {
+        insert_numbered_key(map, i);
+
+        assert(map->load == i + 1);
+
+        if (map->capacity != previous_capacity) {
+            /* Every resize must double the capacity. */
+            assert(map->capacity == previous_capacity * 2);
+
+            resize_count++;
+            previous_capacity = map->capacity;
+
+            assert_map_invariants(map);
+
+            /*
+             * Verify all entries immediately after
+             * each resize, not just at the end.
+             */
+            for (size_t j = 0; j <= i; j++) {
+                assert_numbered_key(map, j);
+            }
+        }
+
+        assert((double)map->load / (double)map->capacity <= 0.75);
+    }
+
+    assert(map->load == entries);
+    assert(map->capacity == 8192);
+    assert(resize_count == 13);
+
+    /* Final verification. */
+    for (size_t i = 0; i < entries; i++) {
+        assert_numbered_key(map, i);
+    }
+
+    assert_map_invariants(map);
+
+    destroy_ht(map);
+}
+
+static void test_resize_binary_data(void)
+{
+    HashMap *map = create_map_size(4);
+
+    const char binary_key[] = {'a', '\0', 'b', '\0'};
+
+    const unsigned char binary_value[] = {0x00, 0xff, 0x80, 0x01, 0x00};
+
+    checked_insert(map, binary_key, sizeof(binary_key), binary_value, sizeof(binary_value));
+
+    checked_insert(map, NULL, 0, "empty key", 9);
+    checked_insert(map, "\0", 1, "null byte", 9);
+    checked_insert(map, "empty-value", 11, NULL, 0);
+
+    const size_t initial_capacity = map->capacity;
+
+    /* Force several additional resizes. */
+    for (size_t i = 0; i < 1000; i++) {
+        insert_numbered_key(map, i);
+    }
+
+    assert(map->capacity > initial_capacity);
+    assert(map->load == 1004);
+
+    assert_fetch(map, binary_key, sizeof(binary_key), binary_value, sizeof(binary_value));
+
+    assert_fetch(map, NULL, 0, "empty key", 9);
+    assert_fetch(map, "", 0, "empty key", 9);
+    assert_fetch(map, "\0", 1, "null byte", 9);
+    assert_fetch(map, "empty-value", 11, NULL, 0);
+
+    assert_map_invariants(map);
+
+    /* Verify deletion still works after rehashing. */
+    checked_evict(map, binary_key, sizeof(binary_key));
+    checked_evict(map, NULL, 0);
+    checked_evict(map, "\0", 1);
+    checked_evict(map, "empty-value", 11);
+
+    assert(map->load == 1000);
+
+    for (size_t i = 0; i < 1000; i++) {
+        assert_numbered_key(map, i);
+    }
+
+    assert_map_invariants(map);
+
+    destroy_ht(map);
+}
+
+static void test_resize_pointer_stability(void)
+{
+    HashMap *map = create_map_size(4);
+
+    checked_insert(map, "persistent", 10, "hello", 5);
+
+    const Block *original_block = fetch(map, "persistent", 10);
+
+    assert(original_block != NULL);
+
+    const void *original_memory = original_block->memory;
+
+    size_t original_capacity = map->capacity;
+
+    for (size_t i = 0; i < 1000; i++) {
+        insert_numbered_key(map, i);
+    }
+
+    assert(map->capacity > original_capacity);
+
+    const Block *current_block = fetch(map, "persistent", 10);
+
+    assert(current_block != NULL);
+
+    /* Neither the Block nor its buffer should move. */
+    assert(current_block == original_block);
+    assert(current_block->memory == original_memory);
+
+    /* The original borrowed pointer must remain usable. */
+    assert(original_block->len == 5);
+    assert(memcmp(original_block->memory, "hello", 5) == 0);
+
+    assert_map_invariants(map);
+
+    destroy_ht(map);
+}
+
 /* ---------- Test suite runner ---------- */
 
 int test_hashtable(void)
@@ -859,7 +1225,20 @@ int test_hashtable(void)
 
                  /* Integration */
                  {"Bulk operations", test_bulk_operations},
-                 {"Destroy NULL", test_destroy_null}};
+                 {"Destroy NULL", test_destroy_null},
+                 /* Capacity initialization */
+                 {"Default capacity", test_default_capacity},
+                 {"Custom capacity", test_custom_capacity},
+                 {"Invalid capacity", test_invalid_capacity},
+
+                 /* Load tracking */
+                 {"Load tracking", test_load_tracking},
+
+                 /* Dynamic resizing */
+                 {"Resize threshold", test_resize_threshold},
+                 {"Multiple resizes", test_multiple_resizes},
+                 {"Binary data across resizing", test_resize_binary_data},
+                 {"Pointer stability across resizing", test_resize_pointer_stability}};
 
     const size_t n = sizeof(tests) / sizeof(tests[0]);
 

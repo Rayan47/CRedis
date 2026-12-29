@@ -19,6 +19,7 @@ typedef struct LL {
 typedef struct {
     LL **table;
     size_t capacity;
+    size_t load;
 } HashMap;
 
 /*
@@ -32,6 +33,8 @@ HashMap *init_ht(void);
  *
  * The map owns independent copies of the key and value.
  * NULL buffers are permitted when their lengths are zero.
+ *
+ * ALso provides best effort resizing.
  *
  * Returns 0 on success and -1 on allocation failure.
  */
@@ -71,5 +74,13 @@ int evict(HashMap *map, const char *key, size_t len);
  * The caller must not use the map after destruction.
  */
 void destroy_ht(HashMap *map);
+
+/*
+ * Creates an empty hash map with the specified capacity.
+ * Capacity must be a nonzero power of two.
+ *
+ * Returns NULL on invalid capacity or allocation failure.
+ */
+HashMap *init_ht_size(size_t capacity);
 
 #endif
