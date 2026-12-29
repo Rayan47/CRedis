@@ -4,7 +4,7 @@
 # Compiler configuration
 CC := gcc
 
-CPPFLAGS := -Iinclude -D_POSIX_C_SOURCE=200809L
+CPPFLAGS := -Iinclude -Itests/include -D_POSIX_C_SOURCE=200809L
 
 CFLAGS := -std=c17 \
           -Wall \
@@ -80,8 +80,6 @@ test: $(TEST_BIN)
 sanitize: $(SAN_BIN)
 	ASAN_OPTIONS=detect_leaks=1 ./$(SAN_BIN)
 
-bench: $(BENCH_BIN)
-	./$(BENCH_BIN)
 
 # Linking
 $(APP_BIN): $(DEBUG_CORE) $(DEBUG_APP)
@@ -137,3 +135,15 @@ format:
 
 format-check:
 	find src include tests bench -type f \( -name '*.c' -o -name '*.h' \) -exec clang-format --dry-run --Werror {} +
+
+.PHONY: bench baseline compare
+
+bench: $(BENCH_BIN)
+	./$(BENCH_BIN) $(ARGS) > build/current.csv
+	cat build/current.csv
+
+baseline: bench
+	cp build/current.csv benchv2/baseline.csv
+
+compare: bench
+	python3 benchv2/compare.py benchv2/baseline.csv build/current.csv
