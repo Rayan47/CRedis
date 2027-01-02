@@ -143,7 +143,7 @@ bench: $(BENCH_BIN)
 	cat build/current.csv
 
 baseline: bench
-	cp build/current.csv benchv2/baseline.csv
+	cp build/current.csv bench/baseline.csv
 
 compare: bench
-	python3 benchv2/compare.py benchv2/baseline.csv build/current.csv
+	python3 bench/compare.py bench/baseline.csv build/current.csv
